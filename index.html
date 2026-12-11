@@ -105,7 +105,7 @@ video{width:100%;border-radius:12px;display:none}
 
 <header>
   <span style="font-size:20px">🧾</span>
-  <div><h1>Scanner Tickets<span class="badge">v2.4</span></h1><p>Ocean Skills — Compta 2026</p></div>
+  <div><h1>Scanner Tickets<span class="badge">v2.5</span></h1><p>Ocean Skills — Compta 2026</p></div>
   <button class="hbtn" onclick="openSuivi()">📋 Suivi</button>
 </header>
 
@@ -1098,6 +1098,15 @@ function generate() {
   if (!tRaw) { errEl.textContent = '❌ Total manquant'; errEl.style.display = 'block'; return; }
   errEl.style.display = 'none';
 
+  // Pas connecté à Drive : on connecte d'abord, puis on reprend l'envoi (plus de PDF ouvert en plein écran)
+  if (!gToken) {
+    errEl.textContent = '🔗 Connexion à Google Drive, puis envoi du ticket…';
+    errEl.style.display = 'block';
+    afterConnect = generate;
+    connectGoogle();
+    return;
+  }
+
   var parsed = parseDate(dRaw);
   if (quality.blur && !confirm('La photo semble floue. L\'envoyer quand même ?')) return;
   var etab = san(eRaw);
@@ -1317,6 +1326,15 @@ function generatePdf() {
   if (!dRaw) { errEl.textContent = '❌ Date manquante'; errEl.style.display = 'block'; return; }
   if (!tRaw) { errEl.textContent = '❌ Total manquant'; errEl.style.display = 'block'; return; }
   errEl.style.display = 'none';
+
+  // Pas connecté à Drive : on connecte d'abord, puis on reprend l'envoi (plus de PDF ouvert en plein écran)
+  if (!gToken) {
+    errEl.textContent = '🔗 Connexion à Google Drive, puis envoi du ticket…';
+    errEl.style.display = 'block';
+    afterConnect = generatePdf;
+    connectGoogle();
+    return;
+  }
 
   var parsed = parseDateDDMMYYYY(dRaw);
   var etab = san(eRaw);
