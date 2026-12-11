@@ -105,7 +105,7 @@ video{width:100%;border-radius:12px;display:none}
 
 <header>
   <span style="font-size:20px">🧾</span>
-  <div><h1>Scanner Tickets<span class="badge">v2.2</span></h1><p>Ocean Skills — Compta 2026</p></div>
+  <div><h1>Scanner Tickets<span class="badge">v2.3</span></h1><p>Ocean Skills — Compta 2026</p></div>
   <button class="hbtn" onclick="openSuivi()">📋 Suivi</button>
 </header>
 
@@ -727,8 +727,23 @@ function redraw() {
 }
 
 // Année manifestement erronée (ex. 2076 lu par l'IA) : à confirmer avant envoi
-function yearOdd(parsed) {
-  return !!parsed && Math.abs(parsed.year - new Date().getFullYear()) > 1;
+// Date douteuse : dans le futur, ou vieille de plus de 3 mois (année mal lue le plus souvent)
+function dateOdd(parsed) {
+  if (!parsed) return '';
+  var d = new Date(parsed.year, parsed.month - 1, parsed.day);
+  var days = Math.round((new Date() - d) / 86400000);
+  if (days < -1) return 'dans le futur';
+  if (days > 92) return 'il y a plus de 3 mois';
+  return '';
+}
+function yearOdd(parsed) { return !!dateOdd(parsed); }
+function dateLabel(parsed) { return pad(parsed.day) + '/' + pad(parsed.month) + '/' + parsed.year; }
+// Dernier garde-fou avant envoi : date douteuse, puis mois sans dossier (sinon le ticket part à la racine sans prévenir)
+function confirmDest(parsed, mk, fid) {
+  var odd = dateOdd(parsed);
+  if (odd && !confirm('La date lue est le ' + dateLabel(parsed) + ' (' + odd + ').\n\nOK = c\'est bien la bonne date.\nAnnuler = je corrige la date.')) return false;
+  if (!fid && !confirm('Aucun dossier Achat pour « ' + (mk || 'date illisible') + ' ».\nLe ticket ira à la RACINE de « A TRAITER », pas dans un mois.\n\nOK = envoyer à la racine quand même.\nAnnuler = je corrige la date.')) return false;
+  return true;
 }
 
 // Touch/mouse crop interaction
@@ -908,7 +923,7 @@ function updPath() {
   var cl = curLabel(tRaw, cur);
   var mk = parsed ? (MONTHS[parsed.month] + ' ' + parsed.year) : '??';
   var fid = parsed ? getFolderId(mk, parsed.year) : null;
-  document.getElementById('pPth').textContent = (fid ? (mk + ' > Achat') : (mk + ' > ⚠️ Non configuré')) + (yearOdd(parsed) ? ' · ⚠️ année ' + parsed.year + ' ?' : '');
+  document.getElementById('pPth').textContent = (fid ? (mk + ' > Achat') : (mk + ' > ⚠️ Non configuré')) + (dateOdd(parsed) ? ' · ⚠️ date ' + dateOdd(parsed) + ' ?' : '');
   document.getElementById('pFn').textContent = etab + '_' + df + '_' + cl + '.pdf';
 }
 
@@ -924,7 +939,7 @@ function updPathPdf() {
   var cl = curLabel(tRaw, cur);
   var mk = parsed ? (MONTHS[parsed.month] + ' ' + parsed.year) : '??';
   var fid = parsed ? getFolderId(mk, parsed.year) : null;
-  document.getElementById('pPthPdf').textContent = (fid ? (mk + ' > Achat') : (mk + ' > ⚠️ Non configuré')) + (yearOdd(parsed) ? ' · ⚠️ année ' + parsed.year + ' ?' : '');
+  document.getElementById('pPthPdf').textContent = (fid ? (mk + ' > Achat') : (mk + ' > ⚠️ Non configuré')) + (dateOdd(parsed) ? ' · ⚠️ date ' + dateOdd(parsed) + ' ?' : '');
   document.getElementById('pFnPdf').textContent = etab + '_' + df + '_' + cl + '.pdf';
 }
 
@@ -956,7 +971,7 @@ function runIA() {
     else if (locale === 'GB') locInfo = 'Ce ticket provient du Royaume-Uni. La date est deja au format DD/MM/YYYY.';
     else locInfo = 'Ce ticket provient de France. La date est au format DD/MM/YYYY.';
 
-    var prompt = 'Analyse ce ticket de caisse avec une grande precision. Reponds UNIQUEMENT avec un JSON valide (sans backticks) :\n{"establishment":"","date":"DD/MM/YYYY","total":"0.00","currency":"EUR","legible":true}\n\nRegles STRICTES:\n- establishment: lis TRES attentivement le nom exact de l\'enseigne sur le ticket. Chaque lettre compte.\n- date: ' + locInfo + ' L\'annee DOIT avoir 4 chiffres.\n- total: montant TTC final (le plus grand montant en bas du ticket), chiffres avec point decimal\n- currency: EUR pour France, USD pour USA, CAD pour Canada, GBP pour UK\n- legible: false si une partie du ticket est floue, coupee ou illisible au point qu\'un controleur ne pourrait pas lire le nom, la date, le detail ou le total ; true sinon';
+    var prompt = 'Analyse ce ticket de caisse avec une grande precision. Reponds UNIQUEMENT avec un JSON valide (sans backticks) :\n{"establishment":"","date":"DD/MM/YYYY","total":"0.00","currency":"EUR","legible":true}\n\nRegles STRICTES:\n- establishment: lis TRES attentivement le nom exact de l\'enseigne sur le ticket. Chaque lettre compte.\n- date: ' + locInfo + ' L\'annee DOIT avoir 4 chiffres. Nous sommes le ' + new Date().toLocaleDateString('fr-FR') + ' : un ticket n\'est jamais date dans le futur et date presque toujours des dernieres semaines. Si l\'annee est imprimee sur 2 chiffres, coupee ou peu lisible, retiens l\'annee qui donne la date la plus recente possible sans depasser aujourd\'hui.\n- total: montant TTC final (le plus grand montant en bas du ticket), chiffres avec point decimal\n- currency: EUR pour France, USD pour USA, CAD pour Canada, GBP pour UK\n- legible: false si une partie du ticket est floue, coupee ou illisible au point qu\'un controleur ne pourrait pas lire le nom, la date, le detail ou le total ; true sinon';
 
     fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -1068,7 +1083,6 @@ function generate() {
   errEl.style.display = 'none';
 
   var parsed = parseDate(dRaw);
-  if (yearOdd(parsed) && !confirm('La date indique l\'année ' + parsed.year + '. Est-ce correct ?')) return;
   if (quality.blur && !confirm('La photo semble floue. L\'envoyer quand même ?')) return;
   var etab = san(eRaw);
   var df = parsed ? formatDateForFilename(parsed) : '00-mois-2026';
@@ -1076,6 +1090,7 @@ function generate() {
   pdfName = etab + '_' + df + '_' + cl + '.pdf';
   var mk = parsed ? (MONTHS[parsed.month] + ' ' + parsed.year) : '';
   var fid = parsed ? getFolderId(mk, parsed.year) : null;
+  if (!confirmDest(parsed, mk, fid)) return;
   var folderId = fid || ROOT;
   driveUrl = 'https://drive.google.com/drive/folders/' + folderId;
 
@@ -1207,7 +1222,7 @@ function runPdfIA() {
   msg.style.color = '#94a3b8';
   msg.textContent = 'Analyse en cours…';
 
-  var prompt = 'Voici le texte extrait d\'une facture PDF. Extrais les informations et renvoie UNIQUEMENT ce JSON (sans backticks):\n{"establishment":"NOM","date":"DD/MM/YYYY","total":"0.00","currency":"EUR"}\n\nRegles:\n- establishment: nom de la societe qui facture\n- date: date de facturation au format DD/MM/YYYY avec annee en 4 chiffres. Si la date source est en format US (MM/DD/YYYY), convertis-la.\n- total: montant TTC final, chiffres avec point decimal\n- currency: EUR, USD, CAD ou GBP\n\nTexte:\n' + pdfText.substring(0, 3000);
+  var prompt = 'Voici le texte extrait d\'une facture PDF. Extrais les informations et renvoie UNIQUEMENT ce JSON (sans backticks):\n{"establishment":"NOM","date":"DD/MM/YYYY","total":"0.00","currency":"EUR"}\n\nRegles:\n- establishment: nom de la societe qui facture\n- date: date de facturation au format DD/MM/YYYY avec annee en 4 chiffres. Nous sommes le ' + new Date().toLocaleDateString('fr-FR') + ' : la date n\'est jamais dans le futur ; si l\'annee est ambigue, retiens la plus recente possible. Si la date source est en format US (MM/DD/YYYY), convertis-la.\n- total: montant TTC final, chiffres avec point decimal\n- currency: EUR, USD, CAD ou GBP\n\nTexte:\n' + pdfText.substring(0, 3000);
 
   fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -1288,13 +1303,13 @@ function generatePdf() {
   errEl.style.display = 'none';
 
   var parsed = parseDateDDMMYYYY(dRaw);
-  if (yearOdd(parsed) && !confirm('La date indique l\'année ' + parsed.year + '. Est-ce correct ?')) return;
   var etab = san(eRaw);
   var df = parsed ? formatDateForFilename(parsed) : '00-mois-2026';
   var cl = curLabel(tRaw, cur);
   pdfName = etab + '_' + df + '_' + cl + '.pdf';
   var mk = parsed ? (MONTHS[parsed.month] + ' ' + parsed.year) : '';
   var fid = parsed ? getFolderId(mk, parsed.year) : null;
+  if (!confirmDest(parsed, mk, fid)) return;
   var folderId = fid || ROOT;
   driveUrl = 'https://drive.google.com/drive/folders/' + folderId;
 
