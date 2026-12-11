@@ -105,7 +105,7 @@ video{width:100%;border-radius:12px;display:none}
 
 <header>
   <span style="font-size:20px">🧾</span>
-  <div><h1>Scanner Tickets<span class="badge">v2.5</span></h1><p>Ocean Skills — Compta 2026</p></div>
+  <div><h1>Scanner Tickets<span class="badge">v2.6</span></h1><p>Ocean Skills — Compta 2026</p></div>
   <button class="hbtn" onclick="openSuivi()">📋 Suivi</button>
 </header>
 
@@ -1375,7 +1375,7 @@ function uploadToDrive(blob, filename, folderId, props) {
   var form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(meta)], {type:'application/json'}));
   form.append('file', blob);
-  fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+  fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=' + encodeURIComponent('id,name,createdTime,parents,webViewLink,trashed,appProperties'), {
     method: 'POST',
     headers: {Authorization: 'Bearer ' + gToken},
     body: form
@@ -1385,6 +1385,7 @@ function uploadToDrive(blob, filename, folderId, props) {
     return r.json();
   })
   .then(function(data) {
+    if (data && data.id) justSent.push(data);
     document.getElementById('dIco').textContent = '✅';
     document.getElementById('dTitle').textContent = 'Envoyé dans Drive !';
     document.getElementById('statusBox').className = 'sbox sok';
@@ -1408,6 +1409,9 @@ function uploadToDrive(blob, filename, folderId, props) {
 // exactement « ce qui est réellement arrivé dans Drive », où qu'il ait été
 // déplacé ensuite. Aucun journal parallèle à tenir.
 var suiviFiles = null;
+// Fichiers envoyés pendant cette session : la recherche Drive peut mettre un moment à les lister,
+// on les ajoute donc nous-mêmes au Suivi tant que Drive ne les renvoie pas.
+var justSent = [];
 var suiviYM = null;
 var suiviShown = [];
 var afterConnect = null;
@@ -1542,6 +1546,9 @@ function loadSuivi() {
     .then(function(d) {
       all = all.concat(d.files || []);
       if (d.nextPageToken) { page(d.nextPageToken); return; }
+      var got = {};
+      all.forEach(function(f) { got[f.id] = 1; });
+      justSent.forEach(function(f) { if (!got[f.id]) all.push(f); });
       suiviFiles = all.map(toEntry);
       renderSuivi();
     })
@@ -1630,15 +1637,30 @@ function renderSuivi() {
   if (!list.length) {
     h += '<div class="svempty">' + (q ? 'Aucun scan ne correspond à « ' + esc(document.getElementById('svQ').value) + ' ».<br>Ce ticket n\'est pas dans Drive.' : 'Aucun scan pour ce mois.') + '</div>';
   }
-  list.forEach(function(e) {
+  function row(e, withYear) {
     var c = e.created;
     var scan = 'scanné le ' + pad(c.getDate()) + '/' + pad(c.getMonth() + 1) + ' à ' + pad(c.getHours()) + 'h' + pad(c.getMinutes());
-    h += '<a class="svrow' + (e.trashed ? ' tr' : '') + '" href="' + esc(e.link) + '" target="_blank" rel="noopener">' +
-      '<div class="svd">' + pad(e.day) + '<small>' + esc(MOIS_ABR[e.month] || '') + (q ? ' ' + String(e.year).slice(2) : '') + '</small></div>' +
+    return '<a class="svrow' + (e.trashed ? ' tr' : '') + '" href="' + esc(e.link) + '" target="_blank" rel="noopener">' +
+      '<div class="svd">' + pad(e.day) + '<small>' + esc(MOIS_ABR[e.month] || '') + (withYear ? ' ' + String(e.year).slice(2) : '') + '</small></div>' +
       '<div class="svm"><b>' + esc(e.etab) + '</b><span>' + scan +
       (dup[e.name] && !e.trashed ? '<span class="tag w">doublon ?</span>' : '') + suiviTags(e) + '</span></div>' +
       '<div class="sva">' + fmtAmt(e.amount, e.cur) + '</div></a>';
-  });
+  }
+  list.forEach(function(e) { h += row(e, !!q); });
+
+  // Scannés aujourd'hui, quel que soit le mois du ticket : répond à « où est passé mon scan ? »
+  if (!q) {
+    var now = new Date();
+    var today = suiviFiles.filter(function(e) {
+      return e.created.getFullYear() === now.getFullYear() && e.created.getMonth() === now.getMonth() && e.created.getDate() === now.getDate();
+    }).sort(function(a, b) { return b.created - a.created; });
+    if (today.length) {
+      var th = '<div class="svsum" style="background:#0f1b2e;border-color:#27406b;color:#93c5fd">🕒 Scanné' + (today.length > 1 ? 's' : '') +
+        ' aujourd\'hui : ' + today.length + '<small>Du plus récent au plus ancien, quel que soit le mois du ticket</small></div>';
+      today.forEach(function(e) { th += row(e, true); });
+      h = th + '<div style="height:14px"></div>' + h;
+    }
+  }
   body.innerHTML = h;
   act.style.display = live.length ? 'flex' : 'none';
 }
