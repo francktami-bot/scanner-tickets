@@ -105,7 +105,7 @@ video{width:100%;border-radius:12px;display:none}
 
 <header>
   <span style="font-size:20px">🧾</span>
-  <div><h1>Scanner Tickets<span class="badge">v2.3</span></h1><p>Ocean Skills — Compta 2026</p></div>
+  <div><h1>Scanner Tickets<span class="badge">v2.4</span></h1><p>Ocean Skills — Compta 2026</p></div>
   <button class="hbtn" onclick="openSuivi()">📋 Suivi</button>
 </header>
 
@@ -737,6 +737,17 @@ function dateOdd(parsed) {
   return '';
 }
 function yearOdd(parsed) { return !!dateOdd(parsed); }
+// Année mal lue (chiffre plié, coupé, sur 2 chiffres) : si la date est douteuse et que le même
+// jour cette année ou l'an dernier donne une date récente, on corrige l'année et on le signale.
+var yearFix = null;
+function fixYear(pd) {
+  if (!pd || !dateOdd(pd)) return null;
+  var y0 = new Date().getFullYear(), from = pd.year, cands = [y0, y0 - 1];
+  for (var i = 0; i < cands.length; i++) {
+    if (cands[i] !== from && !dateOdd({day: pd.day, month: pd.month, year: cands[i]})) { pd.year = cands[i]; return {from: from, to: cands[i]}; }
+  }
+  return null;
+}
 function dateLabel(parsed) { return pad(parsed.day) + '/' + pad(parsed.month) + '/' + parsed.year; }
 // Dernier garde-fou avant envoi : date douteuse, puis mois sans dossier (sinon le ticket part à la racine sans prévenir)
 function confirmDest(parsed, mk, fid) {
@@ -1033,6 +1044,7 @@ function runIA() {
           } else {
             pd = parseDateDDMMYYYY(p.date);
           }
+          yearFix = fixYear(pd);
           if (pd) document.getElementById('fD').value = formatDateDisplay(pd);
           else document.getElementById('fD').value = p.date;
         }
@@ -1051,6 +1063,10 @@ function runIA() {
         if (p.legible === false) {
           msg.style.color = '#fbbf24';
           msg.textContent = '⚠️ Champs remplis, mais l\'IA juge le ticket difficile à lire — vérifie la photo ou reprends-la';
+        }
+        if (yearFix) {
+          msg.style.color = '#fbbf24';
+          msg.textContent = '⚠️ Année lue ' + yearFix.from + ' sur le ticket, corrigée en ' + yearFix.to + ' (ticket récent). Vérifie la date avant d\'envoyer.';
         }
         updPath();
       } catch(ex) {
